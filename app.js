@@ -401,7 +401,11 @@ document.addEventListener('click', e => {
   if (a.tab) { tab = a.tab; render(); scrollTo(0,0); }
   else if (a.toggle) toggle(a.toggle);
   else if (a.goto) $('#checkin').scrollIntoView({behavior:'smooth'});
-  else if ('addplace' in a) { places().push({id:uid(), name:'Nuovo posto', zone:Intl.DateTimeFormat().resolvedOptions().timeZone}); save(); render(); }
+  else if ('addplace' in a) {
+    const id = uid(); places().push({id, name:'Nuovo posto', zone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+    ics.place = id; save(); render();
+    const field = $(`[data-place="${places().length-1}:name"]`); field.focus(); field.select();
+  }
   else if (a.day) { sel = a.day; render(); }
   else if (a.shift) { const [y,m] = (calM || dkey().slice(0,7)).split('-').map(Number); calM = dkey(new Date(y, m-1+Number(a.shift), 1, 12)).slice(0,7); render(); }
   else if ('today' in a) { sel = dkey(); calM = sel.slice(0,7); render(); }
@@ -455,13 +459,20 @@ document.addEventListener('submit', e => {
   }
   save(); render();
 });
+// Place names are saved and shown in "Dove sarai" while typing.
+document.addEventListener('input', e => {
+  const [i,k] = (e.target.dataset.place || '').split(':'), name = e.target.value.trim();
+  if (k !== 'name' || !name) return;
+  const p = places()[i]; p.name = name; save();
+  [...$('#tz').options].find(o => o.value === p.id).textContent = name;
+});
 document.addEventListener('change', e => {
   const a = e.target.dataset;
   if (a.ics) ics[a.ics] = e.target.value;
   else if (a.place) {
     const [i,k] = a.place.split(':');
-    if (e.target.value.trim()) { places()[i][k] = e.target.value.trim(); save(); }
-    render();
+    if (k === 'zone') { places()[i].zone = e.target.value; save(); }
+    else if (!e.target.value.trim()) e.target.value = places()[i].name;
   }
   else if (a.cal) {
     const v = e.target.value, [y,m] = (calM || dkey().slice(0,7)).split('-');
