@@ -279,6 +279,15 @@ function viewProgressi() {
   </div>`;
 }
 
+const PLACES = [['th','Thailandia','Asia/Bangkok'],['cn','Cina','Asia/Shanghai'],['vn','Vietnam','Asia/Ho_Chi_Minh'],['kh','Cambogia','Asia/Phnom_Penh'],['in','India','Asia/Kolkata'],['it','Italia','Europe/Rome']];
+const places = () => S.places || (S.places = PLACES.map(([id,name,zone])=>({id,name,zone})));
+let ics = {}; // calendar form choices, kept while the places are edited
+
+function zoneOptions(current) {
+  const all = Intl.supportedValuesOf?.('timeZone') || PLACES.map(p=>p[2]);
+  return [...new Set([current, ...all])].map(z=>`<option value="${esc(z)}" ${z===current?'selected':''}>${esc(z.replace(/_/g,' '))}</option>`).join('');
+}
+
 function viewImpostazioni() {
   return `
   <div class="card"><h2>La mia giornata</h2>
@@ -290,13 +299,18 @@ function viewImpostazioni() {
   <div class="card"><h2>Promemoria nel calendario</h2>
     <p class="mute">Crea un file con un evento al giorno per ogni blocco. Dopo aver cambiato orari o fuso, crea un calendario nuovo per non avere doppioni.</p>
     <form data-form="ics">
-      <label for="from-d">Dal</label><input id="from-d" name="from" type="date" value="${dkey()}" required>
-      <label for="to-d">Al</label><input id="to-d" name="to" type="date" value="${S.goal.deadline}" required>
+      <label for="from-d">Dal</label><input id="from-d" name="from" type="date" data-ics="from" value="${ics.from||dkey()}" required>
+      <label for="to-d">Al</label><input id="to-d" name="to" type="date" data-ics="to" value="${ics.to||S.goal.deadline}" required>
       <label for="tz">Dove sarai</label>
-      <select id="tz" name="tz"><option value="7">Thailandia, Vietnam, Cambogia</option><option value="8">Cina</option><option value="1">Italia (inverno)</option><option value="device">Fuso attuale del dispositivo</option></select>
+      <select id="tz" name="place" data-ics="place">${places().map(p=>`<option value="${esc(p.id)}" ${p.id===ics.place?'selected':''}>${esc(p.name)}</option>`).join('')}<option value="device" ${ics.place==='device'?'selected':''}>Fuso attuale del dispositivo</option></select>
       <p><button class="main">Scarica promemoria</button></p>
     </form>
     <p class="mute">Con Google Calendar: dal computer crea un calendario "Coach", importa lì il file e imposta per quel calendario la notifica predefinita "10 minuti prima". Fallo prima di entrare in Cina.</p>
+  </div>
+  <div class="card"><h2>I miei posti</h2>
+    <p class="mute">Cambia i nomi o aggiungi le tappe. Il fuso è la città di riferimento più vicina: serve a far suonare i promemoria all'ora giusta.</p>
+    ${places().map((p,i)=>`<div class="block"><div class="grow"><input value="${esc(p.name)}" data-place="${i}:name" aria-label="Nome del posto"><select data-place="${i}:zone" aria-label="Fuso orario di ${esc(p.name)}">${zoneOptions(p.zone)}</select></div><button data-del="place:${i}">Elimina</button></div>`).join('')}
+    <p><button data-addplace>+ Aggiungi un posto</button></p>
   </div>
   <div class="card"><h2>Backup</h2>
     <p class="mute">I dati stanno solo su questo dispositivo. Esporta spesso; importa per passarli tra telefono e computer (sostituisce i dati presenti).</p>
@@ -321,10 +335,17 @@ function fold(line) { // RFC 5545: max 75 octets per line
   for (const ch of line) { const l = enc.encode(ch).length; if (n + l > 74) { out += '\r\n '; n = 1; } out += ch; n += l; }
   return out;
 }
-function buildIcs(from, to, tz) {
+// Wall-clock time in an IANA zone to a UTC instant.
+function zonedDate(y, m, d, h, mi, zone) {
+  const wall = Date.UTC(y, m-1, d, h, mi);
+  const f = new Intl.DateTimeFormat('en-US', {timeZone:zone, hourCycle:'h23', year:'numeric', month:'numeric', day:'numeric', hour:'numeric', minute:'numeric'});
+  const offset = t => { const p = Object.fromEntries(f.formatToParts(t).map(x=>[x.type, +x.value])); return Date.UTC(p.year, p.month-1, p.day, p.hour, p.minute) - t; };
+  return new Date(wall - offset(wall - offset(wall)));
+}
+function buildIcs(from, to, zone) {
   const utc = (k, time) => {
     const [y,m,d] = k.split('-').map(Number), [h,mi] = time.split(':').map(Number);
-    const t = tz === 'device' ? new Date(y,m-1,d,h,mi) : new Date(Date.UTC(y,m-1,d,h-Number(tz),mi));
+    const t = zone ? zonedDate(y,m,d,h,mi,zone) : new Date(y,m-1,d,h,mi);
     return t.toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
   };
   const count = Math.round((parseKey(to) - parseKey(from))/864e5) + 1;
@@ -347,6 +368,7 @@ function download(name, text, type) {
 function validBackup(x) {
   return x && x.v === 1 && /^\d{4}-\d\d-\d\d$/.test(x.start) && Array.isArray(x.blocks) && x.blocks.every(b => /^\w+$/.test(b.id))
     && x.days && x.goal && Array.isArray(x.goal.earnings) && x.goal.earnings.every(e => typeof e.amount === 'number') && x.goal.actions && x.goal.contacts
+    && (!x.places || (Array.isArray(x.places) && x.places.every(p => /^\w+$/.test(p.id) && typeof p.name === 'string' && /^[\w+\-\/]+$/.test(p.zone))))
     && ['rewards','videos','ideas','journal'].every(k => Array.isArray(x[k]));
 }
 
@@ -379,6 +401,7 @@ document.addEventListener('click', e => {
   if (a.tab) { tab = a.tab; render(); scrollTo(0,0); }
   else if (a.toggle) toggle(a.toggle);
   else if (a.goto) $('#checkin').scrollIntoView({behavior:'smooth'});
+  else if ('addplace' in a) { places().push({id:uid(), name:'Nuovo posto', zone:Intl.DateTimeFormat().resolvedOptions().timeZone}); save(); render(); }
   else if (a.day) { sel = a.day; render(); }
   else if (a.shift) { const [y,m] = (calM || dkey().slice(0,7)).split('-').map(Number); calM = dkey(new Date(y, m-1+Number(a.shift), 1, 12)).slice(0,7); render(); }
   else if ('today' in a) { sel = dkey(); calM = sel.slice(0,7); render(); }
@@ -409,7 +432,7 @@ document.addEventListener('click', e => {
   else if (a.del) {
     if (!confirm('Eliminare?')) return;
     const [k,i] = a.del.split(':');
-    ({earn:S.goal.earnings, video:S.videos, ideas:S.ideas, journal:S.journal})[k].splice(Number(i),1); save(); render();
+    ({earn:S.goal.earnings, video:S.videos, ideas:S.ideas, journal:S.journal, place:S.places})[k].splice(Number(i),1); save(); render();
   }
   else if ('export' in a) download(`coach-backup-${dkey()}.json`, JSON.stringify(S), 'application/json');
 });
@@ -428,13 +451,19 @@ document.addEventListener('submit', e => {
   if (f === 'page') S.journal.push({date:dkey(), text:v.text});
   if (f === 'ics') {
     if (v.to < v.from) return alert('La data finale viene prima di quella iniziale.');
-    return download('coach-promemoria.ics', buildIcs(v.from, v.to, v.tz), 'text/calendar');
+    return download('coach-promemoria.ics', buildIcs(v.from, v.to, places().find(p=>p.id===v.place)?.zone), 'text/calendar');
   }
   save(); render();
 });
 document.addEventListener('change', e => {
   const a = e.target.dataset;
-  if (a.cal) {
+  if (a.ics) ics[a.ics] = e.target.value;
+  else if (a.place) {
+    const [i,k] = a.place.split(':');
+    if (e.target.value.trim()) { places()[i][k] = e.target.value.trim(); save(); }
+    render();
+  }
+  else if (a.cal) {
     const v = e.target.value, [y,m] = (calM || dkey().slice(0,7)).split('-');
     if (a.cal === 'm') calM = `${y}-${pad(v)}`;
     else if (a.cal === 'y') calM = `${v}-${m}`;
