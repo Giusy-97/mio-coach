@@ -214,15 +214,22 @@ function viewVideo() {
 
 function viewProgressi() {
   const st = stats(), today = dkey(), dots = [];
-  for (let i = 27; i >= 0; i--) { const k = addDays(today, -i); dots.push(`<div class="dot ${st.marks[k]||''}" title="${k}">${parseKey(k).getDate()}</div>`); }
+  // Five weeks from Monday, beginning at the first day of use (or three weeks back once there is history).
+  const from = [S.start, addDays(today, -21)].sort()[1];
+  const monday = addDays(from, -((parseKey(from).getDay()+6)%7));
+  for (let i = 0; i < 35; i++) {
+    const k = addDays(monday, i), d = parseKey(k);
+    const cls = [st.marks[k]||'', k===today?'today':'', k<S.start||k>today?'off':''].join(' ');
+    dots.push(`<div class="dot ${cls}" title="${d.toLocaleDateString('it-IT')}">${d.getDate()}${d.getDate()===1||i===0?' '+d.toLocaleDateString('it-IT',{month:'short'}):''}</div>`);
+  }
   const count = {};
   for (let i = 0; i < 7; i++) Object.values(S.days[addDays(today,-i)]?.reasons || {}).forEach(r => count[r] = (count[r]||0)+1);
   const top = Object.entries(count).sort((a,b)=>b[1]-a[1])[0];
   return `
   <div class="card"><h2>${st.streak} giorni di serie</h2>
     <p>Record: ${st.best} · Jolly: ${st.jolly} di 2 · Prossimo jolly tra ${st.toJolly} giorni completi di fila</p>
-    <div class="dots">${dots.join('')}</div>
-    <p class="mute">Verde: completo · Giallo: salvato dal jolly · Grigio: saltato</p>
+    <div class="dots">${['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(n=>`<div class="wd">${n}</div>`).join('')}${dots.join('')}</div>
+    <p class="mute">Bordo arancione: oggi · Verde: completo · Giallo: salvato dal jolly · Grigio: saltato</p>
   </div>
   <div class="card"><h2>Cosa ti frena di più</h2>
     ${top ? `<div class="advice"><b>${REASONS[top[0]][0]}</b> (${top[1]} volte negli ultimi 7 giorni). ${REASONS[top[0]][1]}</div>` : '<p class="mute">Ancora nessun dato: fai il check-in la sera.</p>'}

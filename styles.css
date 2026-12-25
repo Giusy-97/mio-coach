@@ -37,3 +37,6 @@ nav button{flex:1;border:0;border-radius:0;font-size:.8rem;padding:12px 2px;back
 #timer{position:fixed;left:10px;right:10px;bottom:62px;background:var(--green);color:#fff;border-radius:14px;padding:10px 14px;z-index:1;display:flex;gap:10px;align-items:center}
 #timer button{background:transparent;color:#fff;border-color:#ffffff55}
 #timer b{font-size:1.4rem;font-variant-numeric:tabular-nums}
+.wd{text-align:center;font-size:.75rem;color:var(--mute)}
+.dot.today{border:3px solid var(--acc);font-weight:700}
+.dot.off{opacity:.4}
