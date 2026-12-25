@@ -212,25 +212,65 @@ function viewVideo() {
   ${S[k].map((x,i)=>`<div class="block"><div class="grow">${esc(x.text)}<div class="mute">${esc(x.date)}</div></div><button data-del="${k}:${i}">Elimina</button></div>`).reverse().join('')}</div>`;}).join('')}`;
 }
 
-function viewProgressi() {
-  const st = stats(), today = dkey(), dots = [];
-  // Five weeks from Monday, beginning at the first day of use (or three weeks back once there is history).
-  const from = [S.start, addDays(today, -21)].sort()[1];
-  const monday = addDays(from, -((parseKey(from).getDay()+6)%7));
-  for (let i = 0; i < 35; i++) {
-    const k = addDays(monday, i), d = parseKey(k);
-    const cls = [st.marks[k]||'', k===today?'today':'', k<S.start||k>today?'off':''].join(' ');
-    dots.push(`<div class="dot ${cls}" title="${d.toLocaleDateString('it-IT')}">${d.getDate()}${d.getDate()===1||i===0?' '+d.toLocaleDateString('it-IT',{month:'short'}):''}</div>`);
+let calM = null, sel = null; // shown month (YYYY-MM) and selected day
+
+function viewCalendar(st) {
+  const today = dkey(), month = calM || today.slice(0,7);
+  const [y,m] = month.split('-').map(Number);
+  const offset = (new Date(y,m-1,1,12).getDay()+6)%7, len = new Date(y,m,0,12).getDate();
+  const cells = ['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(n=>`<div class="wd">${n}</div>`);
+  for (let i = 0; i < offset; i++) cells.push('<div></div>');
+  for (let n = 1; n <= len; n++) {
+    const k = `${month}-${pad(n)}`;
+    const cls = [st.marks[k]||'', k===today?'today':'', k===sel?'sel':'', k<S.start||k>today?'off':''].join(' ');
+    cells.push(`<button class="dot ${cls}" data-day="${k}" aria-label="${parseKey(k).toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})}" aria-pressed="${k===sel}">${n}</button>`);
   }
+  const months = [...Array(12)].map((_,i)=>`<option value="${i+1}" ${i+1===m?'selected':''}>${new Date(2000,i,1).toLocaleDateString('it-IT',{month:'long'})}</option>`).join('');
+  const first = Math.min(y, Number(S.start.slice(0,4))) - 1, last = Math.max(y, Number(today.slice(0,4))) + 10;
+  let years = ''; for (let i = first; i <= last; i++) years += `<option ${i===y?'selected':''}>${i}</option>`;
+  return `
+    <div class="row cal-head">
+      <button data-shift="-1" aria-label="Mese precedente">◀</button>
+      <select class="grow" data-cal="m" aria-label="Mese">${months}</select>
+      <select data-cal="y" aria-label="Anno">${years}</select>
+      <button data-shift="1" aria-label="Mese successivo">▶</button>
+    </div>
+    <div class="dots">${cells.join('')}</div>
+    <div class="row cal-jump"><label for="jump">Vai al giorno</label><input id="jump" class="grow" type="date" data-cal="d" value="${sel||today}"><button data-today>Oggi</button></div>`;
+}
+
+function viewDay(st) {
+  if (!sel) return '<p class="mute">Tocca un giorno per vedere cosa hai fatto.</p>';
+  const today = dkey(), title = parseKey(sel).toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  const d = S.days[sel] || {mode:'piena', done:{}, reasons:{}}, c = d.checkin;
+  const editable = sel >= S.start && sel <= today;
+  const list = S.blocks.filter(b => d.mode !== 'minima' || b.minimal || d.done[b.id]);
+  const state = sel > today ? 'Giorno futuro: questa è la routine prevista.' : sel < S.start ? 'Prima che iniziassi a usare il coach.'
+    : st.marks[sel]==='ok' ? 'Giornata completa.' : st.marks[sel]==='saved' ? 'Serie salvata dal jolly.' : sel===today ? 'Giornata in corso.' : 'Giornata non completata.';
+  const notes = [...S.journal.filter(x=>x.date===sel).map(x=>['Diario',x.text]), ...S.ideas.filter(x=>x.date===sel).map(x=>['Idea',x.text]),
+    ...S.goal.earnings.filter(x=>x.date===sel).map(x=>['Incasso',`${x.amount} € · ${x.note}`])];
+  if (S.goal.contacts[sel]) notes.push(['Contatti a clienti', S.goal.contacts[sel]]);
+  return `<h2>${title}</h2><p>${state}${d.mode==='minima'?' Giornata minima.':''}</p>
+    ${list.map(b=>`<div class="block ${d.done[b.id]?'done':''}">
+      <button class="check" data-past="${b.id}" ${editable?'':'disabled'} aria-label="Spunta ${esc(b.title)}" aria-pressed="${!!d.done[b.id]}">${d.done[b.id]?'✓':''}</button>
+      <div class="grow"><div class="title"><b>${esc(b.time)}</b> ${esc(b.title)}</div>${d.reasons[b.id]?`<div class="mute">Motivo: ${REASONS[d.reasons[b.id]]?.[0]||''}</div>`:''}</div></div>`).join('')}
+    ${c?`<p><b>Energia:</b> ${['A terra','Bassa','Normale','Alta','Carichissima'][c.energy-1]||''}${c.win?`<br><b>Fatto bene:</b> ${esc(c.win)}`:''}${c.first?`<br><b>Primo passo del giorno dopo:</b> ${esc(c.first)}`:''}</p>`:''}
+    ${notes.map(([k,t])=>`<p><b>${k}:</b> ${esc(t)}</p>`).join('')}
+    ${editable?'<p class="mute">Puoi correggere le spunte che hai dimenticato.</p>':''}`;
+}
+
+function viewProgressi() {
+  const st = stats(), today = dkey();
   const count = {};
   for (let i = 0; i < 7; i++) Object.values(S.days[addDays(today,-i)]?.reasons || {}).forEach(r => count[r] = (count[r]||0)+1);
   const top = Object.entries(count).sort((a,b)=>b[1]-a[1])[0];
   return `
   <div class="card"><h2>${st.streak} giorni di serie</h2>
     <p>Record: ${st.best} · Jolly: ${st.jolly} di 2 · Prossimo jolly tra ${st.toJolly} giorni completi di fila</p>
-    <div class="dots">${['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(n=>`<div class="wd">${n}</div>`).join('')}${dots.join('')}</div>
+    ${viewCalendar(st)}
     <p class="mute">Bordo arancione: oggi · Verde: completo · Giallo: salvato dal jolly · Grigio: saltato</p>
   </div>
+  <div class="card">${viewDay(st)}</div>
   <div class="card"><h2>Cosa ti frena di più</h2>
     ${top ? `<div class="advice"><b>${REASONS[top[0]][0]}</b> (${top[1]} volte negli ultimi 7 giorni). ${REASONS[top[0]][1]}</div>` : '<p class="mute">Ancora nessun dato: fai il check-in la sera.</p>'}
   </div>
@@ -339,6 +379,14 @@ document.addEventListener('click', e => {
   if (a.tab) { tab = a.tab; render(); scrollTo(0,0); }
   else if (a.toggle) toggle(a.toggle);
   else if (a.goto) $('#checkin').scrollIntoView({behavior:'smooth'});
+  else if (a.day) { sel = a.day; render(); }
+  else if (a.shift) { const [y,m] = (calM || dkey().slice(0,7)).split('-').map(Number); calM = dkey(new Date(y, m-1+Number(a.shift), 1, 12)).slice(0,7); render(); }
+  else if ('today' in a) { sel = dkey(); calM = sel.slice(0,7); render(); }
+  else if (a.past) {
+    const d = day(sel); d.done[a.past] = !d.done[a.past];
+    if (d.done[a.past]) delete d.reasons[a.past];
+    d.req = null; d.req = required(d); save(); render();
+  }
   else if (a.mode) { const d = day(); d.mode = a.mode; d.req = null; d.req = required(d); save(); render(); }
   else if (a.timer) { const bl = S.blocks.find(x=>x.id===a.timer); setTimer({id:bl.id, title:bl.title, day:dkey(), work:bl.type==='work', end:Date.now()+bl.min*6e4}); }
   else if ('tstop' in a) setTimer(null);
@@ -386,7 +434,15 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('change', e => {
   const a = e.target.dataset;
-  if ('offer' in a) { S.goal.offer = e.target.value; save(); }
+  if (a.cal) {
+    const v = e.target.value, [y,m] = (calM || dkey().slice(0,7)).split('-');
+    if (a.cal === 'm') calM = `${y}-${pad(v)}`;
+    else if (a.cal === 'y') calM = `${v}-${m}`;
+    else if (v >= '2000') { sel = v; calM = v.slice(0,7); }
+    else return;
+    render();
+  }
+  else if ('offer' in a) { S.goal.offer = e.target.value; save(); }
   else if (a.plan) { const [i,k] = a.plan.split(':'), v = S.videos[i]; v.plan = v.plan || {}; v.plan[k] = e.target.value; save(); }
   else if (a.reward) { S.rewards[a.reward].text = e.target.value; save(); }
   else if (a.edit) {

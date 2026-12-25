@@ -40,3 +40,11 @@ nav button{flex:1;border:0;border-radius:0;font-size:.8rem;padding:12px 2px;back
 .wd{text-align:center;font-size:.75rem;color:var(--mute)}
 .dot.today{border:3px solid var(--acc);font-weight:700}
 .dot.off{opacity:.4}
+.dot{min-height:0;min-width:0;padding:0;border-radius:8px}
+.dot.sel{outline:3px solid var(--ink);outline-offset:1px}
+.cal-head{flex-wrap:nowrap;margin:8px 0}
+.cal-head select{width:auto}
+.cal-head button{flex:none}
+.cal-jump{margin-top:10px}
+.cal-jump label{margin:0}
+.cal-jump input{width:auto}
